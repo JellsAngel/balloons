@@ -99,7 +99,13 @@
 const W = 960, H = 540;
 const GROUND_Y = 488;
 const GRAVITY = 1400;            // px/s^2
-const SLING = { x: 118, y: 378, forkX: 20, maxPull: 105, power: 8.2 };
+const SLING = {
+    x: 118,
+    y: 378,
+    forkX: 20,
+    maxPull: 145,
+    power: 9.5
+};
 const MAX_BIRDS = 5;
 
 const canvas = document.getElementById("game");
@@ -283,14 +289,20 @@ function update(dt) {
   const bird = state.bird;
   if (!bird) return;
 
-  if (bird.launched) {
+  if (state.mode === "fly" && bird.launched) {
     bird.vy += GRAVITY * dt;
     bird.x += bird.vx * dt;
     bird.y += bird.vy * dt;
     bird.rot = Math.atan2(bird.vy, bird.vx);
     bird.trail.push({ x: bird.x, y: bird.y, life: 1 });
     checkCollisions();
-    if (bird.x > W + 60 || bird.y > H + 60 || bird.x < -60) endShot();
+    if (
+        bird.x > W + 60 ||
+        bird.y > GROUND_Y - 10 ||
+        bird.x < -60
+    ) {
+        endShot();
+    }
   } else if (state.mode === "aim" && !state.dragging) {
     // ease bird back to pouch (after weak pull or reset)
     bird.x += (SLING.x - bird.x) * Math.min(1, dt * 10);
@@ -587,7 +599,7 @@ function drawTrajectory() {
   let vx = Math.cos(state.aimAngle) * v, vy = Math.sin(state.aimAngle) * v;
   const dt = 0.045;
   ctx.fillStyle = "rgba(255,255,255,0.85)";
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 42; i++) {
     vy += GRAVITY * dt; x += vx * dt; y += vy * dt;
     if (x > W || y > GROUND_Y || x < 0) break;
     ctx.globalAlpha = Math.max(0.15, 1 - i * 0.045);
