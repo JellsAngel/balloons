@@ -101,10 +101,10 @@ const GROUND_Y = 488;
 const GRAVITY = 1400;            // px/s^2
 const SLING = {
     x: 210,
-    y: 378,
+    y: 250,
     forkX: 20,
-    maxPull: 190,
-    power: 12
+    maxPull: 260,
+    power: 15
 };
 const MAX_BIRDS = 5;
 
@@ -251,7 +251,7 @@ function onUp(e) {
   if (state.aimPower < 0.12) {         // too weak: snap back, no launch
     state.bird.x = SLING.x; state.bird.y = SLING.y; return;
   }
-  const v = state.aimPower * SLING.power * 100;
+  const v = state.aimPower * SLING.power * 120;
   state.bird.vx = Math.cos(state.aimAngle) * v;
   state.bird.vy = Math.sin(state.aimAngle) * v;
   state.bird.launched = true;
