@@ -101,7 +101,7 @@ const GROUND_Y = 488;
 const GRAVITY = 1400;            // px/s^2
 const SLING = {
     x: 210,
-    y: 250,
+    y: 350,
     forkX: 20,
     maxPull: 260,
     power: 15
@@ -593,6 +593,7 @@ function drawBalloons() {
 }
 
 function drawTrajectory() {
+  /*
   if (!state.dragging || !state.bird) return;
   const v = state.aimPower * SLING.power * 100;
   let x = state.bird.x, y = state.bird.y;
@@ -610,6 +611,7 @@ function drawTrajectory() {
   ctx.fillStyle = "rgba(255,255,255,0.9)";
   ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center";
   ctx.fillText(Math.round(state.aimPower * 100) + "%", SLING.x, SLING.y - 130);
+  */
 }
 
 function drawParticles() {
