@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Balloon Sniper</title>
+<style>
+  :root { font-family: "Segoe UI", system-ui, sans-serif; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; background:#7ec8f7; overflow:hidden; }
+  #wrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  #stage { position:relative; }
+  canvas { display:block; border-radius:10px; box-shadow:0 10px 30px rgba(0,40,80,.35); touch-action:none; }
+  #hud {
+    position:absolute; top:0; left:0; right:0; display:flex; justify-content:space-between;
+    align-items:flex-start; padding:10px 14px; pointer-events:none; color:#fff;
+    text-shadow:0 2px 4px rgba(0,50,100,.5);
+  }
+  #titleBlock h1 { font-size:26px; letter-spacing:2px; color:#fff;
+    text-shadow:0 3px 0 #d95a00, 0 5px 8px rgba(0,40,80,.4); }
+  #titleBlock p { font-size:12px; font-style:italic; margin-top:2px; }
+  #panel { display:flex; gap:14px; align-items:center; background:rgba(0,40,80,.35);
+    padding:6px 12px; border-radius:20px; font-size:14px; font-weight:600; }
+  #panel .birds svg { margin-left:2px; }
+  .overlay {
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:14px; background:rgba(10,40,80,.55); border-radius:10px;
+    text-align:center; color:#fff; backdrop-filter:blur(2px); z-index:5;
+  }
+  .overlay h2 { font-size:40px; letter-spacing:3px; text-shadow:0 4px 0 rgba(0,0,0,.25); }
+  .overlay .sub { font-size:17px; line-height:1.7; }
+  .stars { font-size:44px; letter-spacing:8px; }
+  .stars .off { opacity:.25; filter:grayscale(1); }
+  .btn {
+    pointer-events:auto; cursor:pointer; border:none; border-radius:26px; padding:12px 30px;
+    font-size:17px; font-weight:700; color:#fff; background:linear-gradient(#ff9c2e,#f4640a);
+    box-shadow:0 4px 0 #c24f04, 0 6px 12px rgba(0,0,0,.25); transition:transform .08s;
+  }
+  .btn:active { transform:translateY(3px); box-shadow:0 1px 0 #c24f04; }
+  .btn.secondary { background:linear-gradient(#4fc3f7,#1e88e5); box-shadow:0 4px 0 #1258a0, 0 6px 12px rgba(0,0,0,.25); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="game" width="960" height="540"></canvas>
+    <div id="hud">
+      <div id="titleBlock">
+        <h1>BALLOON SNIPER</h1>
+        <p>Pull back, aim and release!</p>
+      </div>
+      <div id="panel">
+        <span>Level <span id="hudLevel">1</span>/8</span>
+        <span>Score <span id="hudScore">0</span></span>
+        <span>Best <span id="hudBest">0</span></span>
+        <span class="birds" id="hudBirds"></span>
+        <span>Balloons <span id="hudBalloons">0</span></span>
+      </div>
+    </div>
+
+    <div id="startOverlay" class="overlay">
+      <h2>BALLOON SNIPER</h2>
+      <div class="sub">Pull back, aim and release!<br>Pop every balloon in 8 levels. You get 5 birds per level.</div>
+      <button class="btn" id="btnStart">Start Game</button>
+    </div>
+
+    <div id="completeOverlay" class="overlay hidden">
+      <h2 id="completeTitle">Level Complete!</h2>
+      <div class="stars" id="completeStars"></div>
+      <div class="sub" id="completeInfo"></div>
+      <button class="btn" id="btnNext">Next Level</button>
+      <button class="btn secondary" id="btnReplayComplete">Replay Level</button>
+    </div>
+
+    <div id="failOverlay" class="overlay hidden">
+      <h2>Level Failed</h2>
+      <div class="sub" id="failInfo"></div>
+      <button class="btn" id="btnRetry">Retry Level</button>
+      <button class="btn secondary" id="btnNewGameFail">New Game</button>
+    </div>
+
+    <div id="victoryOverlay" class="overlay hidden">
+      <h2>🏆 Victory!</h2>
+      <div class="sub" id="victoryInfo"></div>
+      <button class="btn" id="btnPlayAgain">Play Again</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   BALLOON SNIPER - single-file HTML5 game
+   Sections: constants, level data, state, drawing helpers,
+   entities, physics/collision, input, update, render, UI, loop.
+   ============================================================ */
+
+const W = 960, H = 540;
+const GROUND_Y = 488;
+const GRAVITY = 1400;            // px/s^2
+const SLING = { x: 118, y: 378, forkX: 20, maxPull: 105, power: 8.2 };
+const MAX_BIRDS = 5;
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+/* ---------- Level definitions ----------
+   x,y in game coords. type: normal | gold | small
+   move: optional {ax, ay, range, speed} drift in px/s        */
+const LEVELS = [
+  { name: "First Flight", balloons: [
+    { x: 520, y: 300, type: "normal" },
+    { x: 660, y: 240, type: "normal" },
+    { x: 800, y: 320, type: "normal" } ] },
+  { name: "Double Trouble", balloons: [
+    { x: 500, y: 260, type: "normal" }, { x: 540, y: 200, type: "small" },
+    { x: 700, y: 280, type: "normal" }, { x: 840, y: 210, type: "gold" } ] },
+  { name: "The Cluster", balloons: [
+    { x: 560, y: 230, type: "small" }, { x: 600, y: 280, type: "normal" },
+    { x: 640, y: 220, type: "small" }, { x: 760, y: 260, type: "normal" },
+    { x: 800, y: 200, type: "gold" }, { x: 880, y: 300, type: "normal" } ] },
+  { name: "Sky Drift", balloons: [
+    { x: 500, y: 250, type: "normal", move: { ax: 0, ay: 1, range: 45, speed: 1.1 } },
+    { x: 640, y: 300, type: "normal" },
+    { x: 760, y: 220, type: "small", move: { ax: 0, ay: 1, range: 60, speed: 1.6 } },
+    { x: 870, y: 280, type: "gold",  move: { ax: 0, ay: 1, range: 40, speed: 0.9 } } ] },
+  { name: "Side Wind", balloons: [
+    { x: 470, y: 220, type: "normal", move: { ax: 1, ay: 0, range: 55, speed: 1.2 } },
+    { x: 620, y: 270, type: "normal" },
+    { x: 700, y: 190, type: "small" },
+    { x: 790, y: 250, type: "normal", move: { ax: 1, ay: 0, range: 45, speed: 1.5 } },
+    { x: 890, y: 210, type: "gold" } ] },
+  { name: "Tight Squeeze", balloons: [
+    { x: 540, y: 240, type: "small" }, { x: 578, y: 292, type: "small" },
+    { x: 616, y: 240, type: "small" }, { x: 740, y: 260, type: "normal" },
+    { x: 784, y: 312, type: "small" }, { x: 860, y: 230, type: "gold" },
+    { x: 900, y: 300, type: "normal" } ] },
+  { name: "Wave Rider", balloons: [
+    { x: 480, y: 260, type: "normal", move: { ax: 0, ay: 1, range: 55, speed: 1.4 } },
+    { x: 590, y: 220, type: "small", move: { ax: 1, ay: 0, range: 40, speed: 1.3 } },
+    { x: 690, y: 300, type: "normal", move: { ax: 0, ay: 1, range: 65, speed: 1.8 } },
+    { x: 800, y: 240, type: "small", move: { ax: 1, ay: 0, range: 50, speed: 1.7 } },
+    { x: 890, y: 280, type: "gold",  move: { ax: 0, ay: 1, range: 45, speed: 1.1 } } ] },
+  { name: "Grand Finale", balloons: [
+    { x: 470, y: 230, type: "small", move: { ax: 1, ay: 0, range: 45, speed: 1.5 } },
+    { x: 540, y: 300, type: "normal", move: { ax: 0, ay: 1, range: 55, speed: 1.6 } },
+    { x: 620, y: 210, type: "gold" },
+    { x: 680, y: 280, type: "small", move: { ax: 0, ay: 1, range: 60, speed: 2.0 } },
+    { x: 760, y: 240, type: "normal", move: { ax: 1, ay: 0, range: 40, speed: 1.4 } },
+    { x: 840, y: 300, type: "small" },
+    { x: 900, y: 220, type: "gold", move: { ax: 0, ay: 1, range: 50, speed: 1.3 } } ] }
+];
+
+const BALLOON_DEF = {
+  normal: { r: 22, color: "#ff4d6d", points: 100 },
+  gold:   { r: 24, color: "#ffd23f", points: 500 },
+  small:  { r: 13, color: "#7c4dff", points: 200 }
+};
+
+/* ---------- State ---------- */
+const state = {
+  mode: "menu",            // menu | aim | fly | settle | complete | fail | victory
+  level: 0,
+  score: 0,
+  highScore: 0,
+  birdsLeft: MAX_BIRDS,
+  bird: null,              // {x,y,vx,vy,rot, trail:[], launched}
+  dragging: false,
+  particles: [],
+  popups: [],
+  balloons: [],
+  clouds: [],
+  stars: 0,
+  settleTimer: 0,
+  aimAngle: 0, aimPower: 0,
+  t: 0
+};
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+
+function makeClouds() {
+  state.clouds = [];
+  for (let i = 0; i < 5; i++)
+    state.clouds.push({ x: rand(0, W), y: rand(30, 200), s: rand(0.6, 1.3), v: rand(6, 16) });
+}
+makeClouds();
+
+/* ---------- Level setup ---------- */
+function loadLevel(idx, resetScore) {
+  state.level = idx;
+  state.balloons = LEVELS[idx].balloons.map(b => {
+    const d = BALLOON_DEF[b.type];
+    return { x: b.x, y: b.y, baseX: b.x, baseY: b.y, r: d.r, color: d.color,
+             type: b.type, move: b.move || null, phase: rand(0, Math.PI * 2),
+             alive: true, wobble: 0, pop: 0 };
+  });
+  state.birdsLeft = MAX_BIRDS;
+  if (resetScore) state.score = 0;
+  state.particles = [];
+  state.popups = [];
+  state.bird = spawnBird();
+  state.mode = "aim";
+  updateHUD();
+}
+
+function spawnBird() {
+  return { x: SLING.x, y: SLING.y, vx: 0, vy: 0, rot: 0, trail: [], launched: false };
+}
+
+/* ---------- Input ---------- */
+function pointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+  return { x: cx * W / rect.width, y: cy * H / rect.height };
+}
+
+function onDown(e) {
+  if (state.mode !== "aim" || !state.bird || state.bird.launched) return;
+  const p = pointerPos(e);
+  if (Math.hypot(p.x - state.bird.x, p.y - state.bird.y) < 70) {
+    state.dragging = true;
+    e.preventDefault();
+  }
+}
+
+function onMove(e) {
+  if (!state.dragging || state.mode !== "aim") return;
+  e.preventDefault();
+  const p = pointerPos(e);
+  let dx = SLING.x - p.x, dy = SLING.y - p.y;
+  let dist = Math.hypot(dx, dy);
+  if (dist > SLING.maxPull) { dx *= SLING.maxPull / dist; dy *= SLING.maxPull / dist; dist = SLING.maxPull; }
+  state.bird.x = SLING.x - dx;
+  state.bird.y = SLING.y - dy;
+  state.aimPower = dist / SLING.maxPull;
+  state.aimAngle = Math.atan2(dy, dx);
+  state.bird.rot = state.aimAngle; // face launch direction while aiming
+}
+
+function onUp(e) {
+  if (!state.dragging) return;
+  state.dragging = false;
+  if (state.aimPower < 0.12) {         // too weak: snap back, no launch
+    state.bird.x = SLING.x; state.bird.y = SLING.y; return;
+  }
+  const v = state.aimPower * SLING.power * 100;
+  state.bird.vx = Math.cos(state.aimAngle) * v;
+  state.bird.vy = Math.sin(state.aimAngle) * v;
+  state.bird.launched = true;
+  state.birdsLeft--;
+  state.mode = "fly";
+  updateHUD();
+}
+
+canvas.addEventListener("mousedown", onDown);
+window.addEventListener("mousemove", onMove);
+window.addEventListener("mouseup", onUp);
+canvas.addEventListener("touchstart", onDown, { passive: false });
+window.addEventListener("touchmove", onMove, { passive: false });
+window.addEventListener("touchend", onUp);
+
+/* ---------- Update ---------- */
+function update(dt) {
+  state.t += dt;
+
+  for (const c of state.clouds) { c.x += c.v * dt; if (c.x > W + 120) c.x = -120; }
+
+  // balloons drift + wobble
+  for (const b of state.balloons) {
+    if (!b.alive) { b.pop = Math.max(0, b.pop - dt * 3); continue; }
+    if (b.move) {
+      const off = Math.sin(state.t * b.move.speed + b.phase) * b.move.range;
+      b.x = b.baseX + b.move.ax * off;
+      b.y = b.baseY + b.move.ay * off;
+    }
+    b.wobble = Math.sin(state.t * 2 + b.phase) * 2;
+  }
+
+  updateParticles(dt);
+
+  const bird = state.bird;
+  if (!bird) return;
+
+  if (bird.launched) {
+    bird.vy += GRAVITY * dt;
+    bird.x += bird.vx * dt;
+    bird.y += bird.vy * dt;
+    bird.rot = Math.atan2(bird.vy, bird.vx);
+    bird.trail.push({ x: bird.x, y: bird.y, life: 1 });
+    checkCollisions();
+    if (bird.x > W + 60 || bird.y > H + 60 || bird.x < -60) endShot();
+  } else if (state.mode === "aim" && !state.dragging) {
+    // ease bird back to pouch (after weak pull or reset)
+    bird.x += (SLING.x - bird.x) * Math.min(1, dt * 10);
+    bird.y += (SLING.y - bird.y) * Math.min(1, dt * 10);
+  }
+
+  for (const p of bird.trail) p.life -= dt * 0.8;
+  bird.trail = bird.trail.filter(p => p.life > 0);
+
+  // brief settle delay between shots
+  if (state.mode === "settle") {
+    state.settleTimer -= dt;
+    if (state.settleTimer <= 0) nextShotOrEnd();
+  }
+}
+
+function checkCollisions() {
+  const bird = state.bird;
+  // beak tip and a point slightly behind it
+  const tipX = bird.x + Math.cos(bird.rot) * 26;
+  const tipY = bird.y + Math.sin(bird.rot) * 26;
+  const midX = bird.x + Math.cos(bird.rot) * 14;
+  const midY = bird.y + Math.sin(bird.rot) * 14;
+
+  for (const b of state.balloons) {
+    if (!b.alive) continue;
+    if (hitBalloon(b, tipX, tipY) || hitBalloon(b, midX, midY) || hitBalloon(b, bird.x, bird.y, 14)) {
+      popBalloon(b);
+    }
+  }
+}
+
+function hitBalloon(b, px, py, pad = 0) {
+  const dx = px - b.x, dy = (py - b.y) * 0.92; // slightly squashed ellipse
+  return dx * dx + dy * dy <= (b.r + pad) * (b.r + pad);
+}
+
+function popBalloon(b) {
+  b.alive = false;
+  b.pop = 1;
+  const pts = BALLOON_DEF[b.type].points;
+  addScore(pts);
+  state.popups.push({ x: b.x, y: b.y, text: "+" + pts, life: 1.1, color: b.type === "gold" ? "#ffd23f" : "#fff" });
+  const n = b.type === "small" ? 10 : 16;
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2), sp = rand(60, 260);
+    state.particles.push({ x: b.x, y: b.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+      life: rand(0.4, 0.9), size: rand(2, 5), color: b.color });
+  }
+  state.particles.push({ x: b.x, y: b.y - 4, vx: 0, vy: -40, life: 0.8, size: 6, color: "#ffffff", ring: true });
+  updateHUD();
+}
+
+function addScore(pts) {
+  state.score += pts;
+  if (state.score > state.highScore) state.highScore = state.score;
+  updateHUD();
+}
+
+function endShot() {
+  state.mode = "settle";
+  state.settleTimer = 0.5;
+}
+
+function nextShotOrEnd() {
+  const remaining = state.balloons.filter(b => b.alive).length;
+  if (remaining === 0) { levelComplete(); return; }
+  if (state.birdsLeft <= 0) { levelFail(); return; }
+  state.bird = spawnBird();
+  state.mode = "aim";
+}
+
+function starsFor(shots) {
+  if (shots <= 2) return 3;
+  if (shots <= 3) return 2;
+  return 1;
+}
+
+function levelComplete() {
+  const shots = MAX_BIRDS - state.birdsLeft;
+  const bonus = state.birdsLeft * 250;
+  addScore(bonus);
+  state.stars = starsFor(shots);
+  document.getElementById("completeTitle").textContent =
+    "Level " + (state.level + 1) + " Complete!";
+  document.getElementById("completeStars").innerHTML = starHTML(state.stars);
+  document.getElementById("completeInfo").innerHTML =
+    "Shots used: <b>" + shots + "</b> &nbsp;|&nbsp; Unused bird bonus: <b>+" + bonus + "</b><br>Score: <b>" + state.score + "</b> &nbsp;|&nbsp; Best: <b>" + state.highScore + "</b>";
+  const last = state.level === LEVELS.length - 1;
+  document.getElementById("btnNext").classList.toggle("hidden", last);
+  document.getElementById("btnReplayComplete").classList.toggle("hidden", last);
+  if (last) {
+    document.getElementById("victoryInfo").innerHTML =
+      "You popped every balloon across all 8 levels!<br>Final score: <b>" + state.score +
+      "</b><br>Session best: <b>" + state.highScore + "</b>";
+    show("victoryOverlay");
+  } else {
+    show("completeOverlay");
+  }
+  state.mode = "complete";
+}
+
+function levelFail() {
+  document.getElementById("failInfo").innerHTML =
+    "Out of birds with <b>" + state.balloons.filter(b => b.alive).length + "</b> balloon(s) still floating.<br>Score so far: <b>" + state.score + "</b>";
+  show("failOverlay");
+  state.mode = "fail";
+}
+
+function starHTML(n) {
+  let s = "";
+  for (let i = 1; i <= 3; i++) s += '<span class="' + (i <= n ? "" : "off") + '">★</span>';
+  return s;
+}
+
+/* ---------- Particles ---------- */
+function updateParticles(dt) {
+  for (const p of state.particles) {
+    p.life -= dt;
+    if (p.ring) { p.size += dt * 160; continue; }
+    p.vy += 500 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  }
+  state.particles = state.particles.filter(p => p.life > 0);
+  for (const p of state.popups) { p.life -= dt; p.y -= 40 * dt; }
+  state.popups = state.popups.filter(p => p.life > 0);
+}
+
+/* ---------- Rendering ---------- */
+function draw() {
+  drawSky();
+  drawGround();
+  drawSlingshotBack();
+  drawBalloons();
+  drawBird();
+  drawSlingshotFront();
+  drawTrajectory();
+  drawParticles();
+  drawPopups();
+}
+
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#4aa8f0"); g.addColorStop(0.6, "#8fd0fa"); g.addColorStop(1, "#cdeeff");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const c of state.clouds) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.s, c.s);
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    for (const [ox, oy, r] of [[0,0,26],[22,6,20],[-24,8,18],[8,-12,18]])
+      { ctx.beginPath(); ctx.arc(ox, oy, r, 0, 7); ctx.fill(); }
+    ctx.restore();
+  }
+}
+
+function drawGround() {
+  ctx.fillStyle = "#7ecb63"; ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+  ctx.fillStyle = "#5fae48"; ctx.fillRect(0, GROUND_Y, W, 8);
+  ctx.fillStyle = "#8a5a2b"; ctx.fillRect(0, GROUND_Y + 26, W, 8);
+  for (let x = 20; x < W; x += 55) {           // grass tufts
+    ctx.strokeStyle = "#4c9638"; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x, GROUND_Y + 4); ctx.lineTo(x - 3, GROUND_Y - 6);
+    ctx.moveTo(x + 4, GROUND_Y + 4); ctx.lineTo(x + 7, GROUND_Y - 5); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(0, GROUND_Y + 8);   // little hill silhouette left
+  ctx.quadraticCurveTo(160, GROUND_Y - 40, 330, GROUND_Y + 8);
+  ctx.fillStyle = "rgba(76,150,56,0.5)"; ctx.fill();
+}
+
+function slingBandEnd(which) {
+  const bird = state.bird;
+  const bx = bird && !bird.launched ? bird.x : SLING.x;
+  const by = bird && !bird.launched ? bird.y : SLING.y;
+  const off = which === "back" ? 9 : -9;
+  return { x: bx + (which === "back" ? -8 : 6), y: by + off };
+}
+
+function drawBand(which) {
+  const end = slingBandEnd(which);
+  const anchor = { x: SLING.x + (which === "back" ? -14 : 16), y: SLING.y - (which === "back" ? 12 : 14) };
+  ctx.strokeStyle = which === "back" ? "#5a3a1a" : "#7a4f24";
+  ctx.lineWidth = 7; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(anchor.x, anchor.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+}
+
+function drawSlingshotBack() { if (state.mode !== "menu") drawBand("back"); }
+
+function drawSlingshotFront() {
+  if (state.mode === "menu") return;
+  drawBand("front");
+  // wooden fork
+  ctx.strokeStyle = "#8a5a2b"; ctx.lineCap = "round";
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(SLING.x + 2, GROUND_Y - 4);
+  ctx.quadraticCurveTo(SLING.x - 4, SLING.y + 60, SLING.x - 16, SLING.y - 6);
+  ctx.moveTo(SLING.x + 2, GROUND_Y - 4);
+  ctx.quadraticCurveTo(SLING.x + 8, SLING.y + 60, SLING.x + 18, SLING.y - 8);
+  ctx.stroke();
+  ctx.lineWidth = 18;
+  ctx.beginPath(); ctx.moveTo(SLING.x + 2, GROUND_Y + 2); ctx.lineTo(SLING.x + 2, SLING.y + 70); ctx.stroke();
+  ctx.strokeStyle = "#6e4520"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(SLING.x - 4, SLING.y + 40); ctx.lineTo(SLING.x + 8, SLING.y + 38); ctx.stroke();
+}
+
+function drawBird() {
+  const bird = state.bird;
+  if (!bird || state.mode === "menu") return;
+  // trail
+  for (let i = 0; i < bird.trail.length; i++) {
+    const p = bird.trail[i];
+    ctx.globalAlpha = p.life * 0.5;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.5 * p.life + 1, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(bird.rot);
+  // body
+  ctx.fillStyle = "#f45b2a";
+  ctx.beginPath(); ctx.ellipse(0, 0, 17, 13, 0, 0, 7); ctx.fill();
+  // belly
+  ctx.fillStyle = "#ffd7a8";
+  ctx.beginPath(); ctx.ellipse(-2, 5, 9, 6, 0, 0, 7); ctx.fill();
+  // tail feathers
+  ctx.fillStyle = "#d23f14";
+  ctx.beginPath();
+  ctx.moveTo(-13, -3); ctx.lineTo(-27, -10); ctx.lineTo(-24, 0);
+  ctx.lineTo(-27, 9); ctx.lineTo(-13, 4); ctx.closePath(); ctx.fill();
+  // wing
+  ctx.fillStyle = "#c93a10";
+  ctx.beginPath(); ctx.ellipse(-4, 2, 8, 5, 0.4, 0, 7); ctx.fill();
+  // head
+  ctx.fillStyle = "#f45b2a";
+  ctx.beginPath(); ctx.arc(11, -5, 9, 0, 7); ctx.fill();
+  // SHARP BEAK (forward-pointing)
+  ctx.fillStyle = "#ffcf3f";
+  ctx.beginPath();
+  ctx.moveTo(17, -8);
+  ctx.lineTo(36, -3);      // tip
+  ctx.lineTo(17, 1);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "#e0a91e"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(21, -6); ctx.lineTo(34, -3); ctx.stroke();
+  // eye
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(13, -8, 3.5, 0, 7); ctx.fill();
+  ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(14, -8, 1.8, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function drawBalloons() {
+  for (const b of state.balloons) {
+    if (!b.alive) {
+      if (b.pop > 0) {  // expanding pop ring
+        ctx.globalAlpha = b.pop;
+        ctx.strokeStyle = b.color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(b.x, b.y, (1 - b.pop) * 40 + 8, 0, 7); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+    // string
+    ctx.strokeStyle = "rgba(60,60,60,0.6)"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y + b.r);
+    ctx.quadraticCurveTo(b.x + 6 * Math.sin(state.t * 2 + b.phase), b.y + b.r + 18, b.x, b.y + b.r + 34);
+    ctx.stroke();
+    // body (slight wobble)
+    const wob = 1 + b.wobble / 60;
+    ctx.fillStyle = b.color;
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r * wob, b.r * 1.12 / wob, 0, 0, 7); ctx.fill();
+    // highlight
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.beginPath(); ctx.ellipse(b.x - b.r * 0.32, b.y - b.r * 0.4, b.r * 0.24, b.r * 0.36, -0.5, 0, 7); ctx.fill();
+    // knot
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.moveTo(b.x - 4, b.y + b.r * 1.1); ctx.lineTo(b.x + 4, b.y + b.r * 1.1); ctx.lineTo(b.x, b.y + b.r * 1.1 + 6);
+    ctx.closePath(); ctx.fill();
+    // golden shine
+    if (b.type === "gold") {
+      ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.75, -2.4, -1.4); ctx.stroke();
+    }
+  }
+}
+
+function drawTrajectory() {
+  if (!state.dragging || !state.bird) return;
+  const v = state.aimPower * SLING.power * 100;
+  let x = state.bird.x, y = state.bird.y;
+  let vx = Math.cos(state.aimAngle) * v, vy = Math.sin(state.aimAngle) * v;
+  const dt = 0.045;
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  for (let i = 0; i < 26; i++) {
+    vy += GRAVITY * dt; x += vx * dt; y += vy * dt;
+    if (x > W || y > GROUND_Y || x < 0) break;
+    ctx.globalAlpha = Math.max(0.15, 1 - i * 0.045);
+    ctx.beginPath(); ctx.arc(x, y, 3.4 - i * 0.08, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // power indicator on pouch band
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  ctx.font = "bold 14px sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(Math.round(state.aimPower * 100) + "%", SLING.x, SLING.y - 130);
+}
+
+function drawParticles() {
+  for (const p of state.particles) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.5));
+    if (p.ring) {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.stroke();
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPopups() {
+  ctx.font = "bold 20px sans-serif"; ctx.textAlign = "center";
+  for (const p of state.popups) {
+    ctx.globalAlpha = Math.min(1, p.life);
+    ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 4;
+    ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- HUD & UI ---------- */
+const birdIcon = '<svg width="18" height="14" viewBox="0 0 20 15"><ellipse cx="9" cy="8" rx="8" ry="6" fill="#f45b2a"/><polygon points="15,5 20,7 15,9" fill="#ffcf3f"/><circle cx="12" cy="5" r="1.4" fill="#222"/></svg>';
+
+function updateHUD() {
+  document.getElementById("hudLevel").textContent = state.level + 1;
+  document.getElementById("hudScore").textContent = state.score;
+  document.getElementById("hudBest").textContent = state.highScore;
+  document.getElementById("hudBalloons").textContent =
+    state.balloons.filter(b => b.alive).length;
+  let icons = "";
+  for (let i = 0; i < state.birdsLeft; i++) icons += birdIcon;
+  document.getElementById("hudBirds").innerHTML = icons;
+}
+
+function show(id) {
+  for (const o of document.querySelectorAll(".overlay")) o.classList.add("hidden");
+  if (id) document.getElementById(id).classList.remove("hidden");
+}
+
+function hideOverlays() { show(null); }
+
+function startGame() {
+  hideOverlays();
+  loadLevel(0, true);
+}
+
+function retryLevel() {
+  hideOverlays();
+  loadLevel(state.level, true);
+}
+
+function nextLevel() {
+  hideOverlays();
+  if (state.level + 1 < LEVELS.length) loadLevel(state.level + 1, false);
+}
+
+document.getElementById("btnStart").addEventListener("click", startGame);
+document.getElementById("btnNext").addEventListener("click", nextLevel);
+document.getElementById("btnReplayComplete").addEventListener("click", retryLevel);
+document.getElementById("btnRetry").addEventListener("click", retryLevel);
+document.getElementById("btnNewGameFail").addEventListener("click", startGame);
+document.getElementById("btnPlayAgain").addEventListener("click", startGame);
+
+/* ---------- Responsive scaling ---------- */
+function resize() {
+  const scale = Math.min(window.innerWidth / W, window.innerHeight / H, 1);
+  canvas.style.width = (W * scale) + "px";
+  canvas.style.height = (H * scale) + "px";
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ---------- Main loop ---------- */
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.033, (now - lastTime) / 1000);
+  lastTime = now;
+  if (state.mode !== "menu") update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
