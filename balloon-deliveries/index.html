@@ -113,6 +113,9 @@ button:active{transform:translateY(2px);box-shadow:none}
 const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 const $=id=>document.getElementById(id);
 const W=960,H=540,ground=480;
+const mobileLayout=window.matchMedia('(max-width:600px), (pointer:coarse), (max-height:500px) and (orientation:landscape) and (max-width:1000px)');
+// Give mobile players 20% slower forward travel without slowing altitude controls.
+function flightSpeed(){return levels[level].speed*(mobileLayout.matches ? .8 : 1);}
 function resizeCanvas(){const rect=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);}
 new ResizeObserver(resizeCanvas).observe(canvas);
 const heldDirections=new Map();
@@ -141,7 +144,7 @@ function updateHUD(){const l=levels[level],deliveryMax=l?.need||0,capacity=l?.dr
 function updateWindHUD(){$('windArrow').textContent=windDirection>0?'→':'←';$('windLabel').textContent='Wind: '+(windDirection>0?'rechts':'links')+' · '+(Math.abs(wind)<.18?'rustig':Math.abs(wind)<.55?'matig':'krachtig');}
 function start(){clearInput();if(level>=5){level=0;score=0;}resetLevel();playing=true;paused=false;$('pauseBtn').textContent='Pauze';$('overlay').style.display='none';}
 function showPanel(title,body,button){clearInput();$('overlay').style.display='grid';const brief=levelBriefContent();$('overlay').innerHTML=`<div class="panel"><div class="big">🎈</div><h1>${title}</h1><p>${body}</p>${brief?`<div id="levelBrief" class="levelBrief">${brief}</div>`:''}<button id="panelBtn">${button}</button></div>`;$('panelBtn').onclick=()=>{if(level>=5){level=0;score=0;}start();};}
-function drop(){if(!playing||paused||remaining<=0)return;remaining--;const nextTarget=targets.filter(t=>!t.hit).sort((a,b)=>Math.abs(a.x-(world+balloon.x))-Math.abs(b.x-(world+balloon.x)))[0];drops.push({x:world+balloon.x+18,y:balloon.y+75,vx:levels[level].speed*.65+wind*.8,vy:1.2,rot:0,item:level===4&&nextTarget?nextTarget.item:levels[level].item,launchY:balloon.y,windAtDrop:Math.abs(wind)});$('dropsLabel').textContent=remaining;updateHUD();}
+function drop(){if(!playing||paused||remaining<=0)return;remaining--;const nextTarget=targets.filter(t=>!t.hit).sort((a,b)=>Math.abs(a.x-(world+balloon.x))-Math.abs(b.x-(world+balloon.x)))[0];drops.push({x:world+balloon.x+18,y:balloon.y+75,vx:flightSpeed()*.65+wind*.8,vy:1.2,rot:0,item:level===4&&nextTarget?nextTarget.item:levels[level].item,launchY:balloon.y,windAtDrop:Math.abs(wind)});$('dropsLabel').textContent=remaining;updateHUD();}
 function keydown(e){if(['ArrowUp','ArrowDown',' ','w','W','s','S'].includes(e.key))e.preventDefault();keys[e.key.toLowerCase()]=true;if(e.key===' ')drop();if(e.key==='Escape')togglePause();}
 function keyup(e){keys[e.key.toLowerCase()]=false;}
 window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
@@ -219,7 +222,7 @@ function advanceDamageEffects(){if(damageFlash>0)damageFlash--;damageEffects.for
 function update(){
  if(paused)return;
  if(!playing){if(failureCountdown>0){frame++;advanceDamageEffects();failureCountdown--;if(failureCountdown===0&&failurePanel){const panel=failurePanel;failurePanel=null;showPanel(panel.title,panel.body,panel.button);}}return;}
- frame++;advanceDamageEffects();const l=levels[level];world+=l.speed;
+ frame++;advanceDamageEffects();const l=levels[level],speed=flightSpeed();world+=speed;
  wind=windDirection*l.wind*(.7+.3*Math.sin(frame*.012+level*1.7));updateWindHUD();
  if(keys.arrowup||keys.w||[...heldDirections.values()].includes('up'))balloon.vy-=.35;if(keys.arrowdown||keys.s||[...heldDirections.values()].includes('down'))balloon.vy+=.35;
  balloon.vy*=.94;balloon.vy=Math.max(-4.2,Math.min(4.2,balloon.vy));balloon.y+=balloon.vy;
@@ -228,7 +231,7 @@ function update(){
  const collision=obstacleCooldown===0&&obstacles.find(o=>{const x=o.x-world;if(Math.abs(x-balloon.x)>=o.w/2+42)return false;if(o.type==='birds')return balloon.y-91<o.y+o.halfHeight&&balloon.y+88>o.y-o.halfHeight;const clearance=o.topY-(o.type==='windmill'?12:0);return balloon.y+88>clearance;});
  if(collision){obstacleCooldown=75;collisions++;score=Math.max(0,score-25);balloon.vy=collision.type==='birds'?-2.8:2.8;damageFlash=24;damageEffects.push({x:world+balloon.x,y:collision.type==='birds'?collision.y:collision.topY,n:26});message=collision.type==='birds'?'Botsing met de vogels! Vlieg eronderdoor.':'Botsing! Vlieg boven het obstakel.';messageTimer=80;
   if(collisions>l.collisions){playing=false;updateHUD();failureCountdown=36;failurePanel={title:'Schade aan de ballon!',body:l.collisions===0?'In dit level is geen botsing toegestaan. Probeer het level opnieuw.':'Je hebt de botsingslimiet overschreden. Probeer dit level opnieuw.',button:'Level opnieuw'};return;}}
- for(let d of drops){d.vx=l.speed*.65+wind*1.7;d.vy+=.16;d.x+=d.vx;d.y+=d.vy;d.rot+=.06;}
+ for(let d of drops){d.vx=speed*.65+wind*1.7;d.vy+=.16;d.x+=d.vx;d.y+=d.vy;d.rot+=.06;}
  drops=drops.filter(d=>{const t=targets.find(t=>!t.hit&&d.item===t.item&&d.y>=t.y-14&&Math.abs(t.x-d.x)<t.w/2);if(t){t.hit=true;hits++;progress=hits;const bonus=Math.round(Math.max(30,120-Math.abs(t.x-d.x)*2)+(ground-d.launchY)*.12+d.windAtDrop*25);score=Math.round(score+bonus);best=Math.max(best,score);message=['Prachtig bezorgd!','Wat een mooie landing!','Doel geraakt!'][Math.floor(Math.random()*3)];messageTimer=65;particles.push({x:d.x,y:t.y-12,n:18});return false;}if(d.y>=ground-13){message='Net gemist!';messageTimer=45;return false;}return true;});
  targets=targets.filter(t=>t.x-world>-80);
  while(!targets.length||targets[targets.length-1].x<world+W+200){const last=targets[targets.length-1];targets.push(makeTarget(last?last.x+targetSpacing():world+220+Math.random()*30,last?.kind));}
