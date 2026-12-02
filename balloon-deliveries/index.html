@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Balloon Delivery – Luchtpost!</title>
+<style>
+:root{--ink:#24364b;--cream:#fffaf0;--blue:#8bd5ee;--green:#4c9b68}
+*{box-sizing:border-box} body{margin:0;background:#eaf5f5;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;min-height:100vh;padding:14px}
+.shell{width:min(1040px,100%);background:var(--cream);border:1px solid #d5e4dc;border-radius:20px;overflow:hidden;box-shadow:0 16px 50px #29445a22}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;background:#fffdf7;flex-wrap:wrap}
+.brand{font-weight:900;letter-spacing:.04em;font-size:18px}.brand span{color:#e47d59}
+.stats{display:flex;gap:18px;flex-wrap:wrap;font-size:13px}.stats b{font-size:16px;display:block}
+main{position:relative;background:#9bdcf0}
+canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:none}
+.hud{position:absolute;inset:12px 14px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:10px}
+.pill{background:#fffdf0dd;border:1px solid #ffffffaa;border-radius:12px;padding:7px 11px;font-size:12px;font-weight:700;box-shadow:0 2px 8px #27445a16}
+.wind{display:flex;align-items:center;gap:7px}.windArrow{font-size:21px;color:#267e9b;display:inline-block}
+.meters{position:absolute;left:14px;right:14px;bottom:9px;max-width:560px;margin:0 auto;display:flex;justify-content:center;gap:10px;pointer-events:none}
+.meter{width:min(180px,calc((100% - 20px)/3));padding:5px 8px 7px;border:1px solid #ffffffaa;border-radius:10px;background:#fffdf0dd;box-shadow:0 2px 8px #27445a16}
+.meterLabel{display:flex;justify-content:space-between;margin-bottom:3px;font-size:10px;font-weight:900;letter-spacing:.06em;color:#536477}
+.meterTrack{height:8px;background:#24364b26;border-radius:8px;overflow:hidden}
+.meterTrack i{display:block;width:0;height:100%;border-radius:8px;background:#4c9b68;transition:width .18s}
+.meterTrack.ammo i{background:#e47d59}
+.meterTrack.damage i{background:#c94747}
+footer{padding:12px 16px 15px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.help{font-size:13px;line-height:1.5;color:#536477}.controls{display:flex;gap:8px;align-items:center}
+button{border:0;border-radius:12px;padding:10px 15px;background:#2f7187;color:white;font-weight:800;cursor:pointer;font-size:14px;box-shadow:0 3px 0 #205266}
+button.secondary{background:#e8eee8;color:#31485a;box-shadow:0 3px 0 #cbd8ce}
+button:active{transform:translateY(2px);box-shadow:none}
+.overlay{position:absolute;inset:0;background:#17354b88;display:grid;place-items:center;padding:18px}
+.panel{max-width:440px;width:100%;background:#fffdf4;border-radius:18px;padding:24px;text-align:center;box-shadow:0 12px 40px #17354b55}
+.panel h1{margin:0 0 8px;font-size:28px}.panel p{line-height:1.5;color:#536477}.panel .big{font-size:42px}
+.levelBrief{margin:14px 0;padding:11px;border:1px solid #d5e4dc;border-radius:12px;background:#f2f7ed}
+.levelBrief>strong{display:block;margin-bottom:8px;font-size:13px}
+.briefGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.briefItem{padding:7px;border-radius:8px;background:#fffdf4;font-size:10px;font-weight:800;color:#536477}
+.briefItem b{display:block;margin-top:3px;font-size:17px;color:var(--ink)}
+@media(max-width:600px){header{padding:10px 12px}.stats{gap:10px}.stats b{font-size:14px}.hud{inset:8px 8px auto}.pill{padding:5px 8px;font-size:10px}footer{padding:10px}.help{font-size:12px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header>
+ <div class="brand">🎈 <span>BALLOON</span> DELIVERY</div>
+ <div class="stats">
+  <div>LEVEL<b id="levelLabel">1 / 5</b></div>
+  <div>SCORE<b id="scoreLabel">0</b></div>
+  <div>RECORD<b id="bestLabel">0</b></div>
+  <div>AFLEVERINGEN<b id="dropsLabel">8</b></div>
+ </div>
+</header>
+<main>
+ <canvas id="game" width="960" height="540" aria-label="Ballonspel"></canvas>
+ <div class="hud">
+  <div class="pill" id="mission">🎁 Breng een cadeau bij de kinderen</div>
+  <div class="pill wind"><span class="windArrow" id="windArrow">→</span><span id="windLabel">Wind: rustig</span></div>
+ </div>
+ <div class="meters" aria-label="Spelvoortgang">
+  <div class="meter"><span class="meterLabel">BEZORGD</span><div class="meterTrack"><i id="progressBar" role="progressbar" aria-label="Bezorgde pakketjes" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"></i></div></div>
+  <div class="meter"><span class="meterLabel">PAKKETTEN</span><div class="meterTrack ammo"><i id="ammoBar" role="progressbar" aria-label="Resterende pakketjes" aria-valuemin="0" aria-valuemax="8" aria-valuenow="8"></i></div></div>
+  <div class="meter"><div class="meterLabel">SCHADE <span id="collisionLabel">0 / 3</span></div><div class="meterTrack damage"><i id="damageBar" role="progressbar" aria-label="Botsingsschade" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0"></i></div></div>
+ </div>
+ <div class="overlay" id="overlay">
+  <div class="panel">
+   <div class="big">🎈</div><h1>Luchtpost!</h1>
+   <p>Vlieg met je luchtballon over het landschap en bezorg leuke verrassingen. Laat je pakket op het juiste moment vallen!</p>
+   <p><b>↑ / W</b> stijgen &nbsp; <b>↓ / S</b> dalen &nbsp; <b>SPATIE</b> bezorgen</p>
+   <div id="levelBrief" class="levelBrief"></div>
+   <button id="startBtn">Start de tocht</button>
+  </div>
+ </div>
+</main>
+<footer>
+ <div class="help"><b>Besturing:</b> ↑ / ↓ of W / S = hoogte aanpassen · Spatie = pakket laten vallen<br><span id="hint">Vlieg boven torens en windmolens, onder de vogels en boven de boomtoppen. De windrichting blijft per level gelijk.</span></div>
+ <div class="controls"><button class="secondary" id="pauseBtn">Pauze</button><button id="dropBtn">🎁 Bezorgen</button></div>
+</footer>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const W=960,H=540,ground=480;
+const levels=[
+ {name:'Het dorpsfeest',mission:'🎁 Breng cadeautjes naar het dorp',item:'🎁',targets:['children','playground','school'],need:3,drops:8,collisions:3,wind:.15,speed:2.1},
+ {name:'De boerderij',mission:'🌾 Bezorg hooi op de boerderij',item:'🌾',targets:['sheep','cow','horse'],need:4,drops:9,collisions:2,wind:.35,speed:2.35},
+ {name:'De bloementuin',mission:'🌱 Breng zaadjes naar de tuin',item:'🌱',targets:['flowerbed','field','beehive'],need:4,drops:10,collisions:1,wind:.55,speed:2.6},
+ {name:'Het natuurpark',mission:'🧺 Bezorg picknickmanden in het park',item:'🧺',targets:['hikers','picnic','campsite'],need:5,drops:11,collisions:0,wind:.8,speed:2.8},
+ {name:'De grote finale',mission:'🎈 Bezorg iets lekkers aan iedereen',item:'🎁',targets:['children','playground','school','sheep','cow','horse','flowerbed','field','beehive','hikers','picnic','campsite'],need:6,drops:12,collisions:0,wind:1.05,speed:3.05}
+];
+const targetItems={children:'🎁',playground:'🎁',school:'🎁',sheep:'🌾',cow:'🌾',horse:'🌾',flowerbed:'🌱',field:'🌱',beehive:'🌱',hikers:'🧺',picnic:'🧺',campsite:'🧺'};
+let level=0,score=0,best=0,remaining=8,hits=0,progress=0,collisions=0,balloon={x:170,y:190,vy:0},drops=[],targets=[],obstacles=[],particles=[],damageEffects=[],playing=false,paused=false,ended=false,world=0,wind=0,windDirection=1,keys={},message='',messageTimer=0,frame=0,obstacleCooldown=0,damageFlash=0,failureCountdown=0,failurePanel=null;
+function levelBriefContent(){const l=levels[level];if(!l)return '';return `<strong>Level ${level+1}/5 · ${l.name}</strong><div class="briefGrid"><div class="briefItem">TE BEZORGEN<b>${l.need}</b></div><div class="briefItem">IN HET MANDJE<b>${l.drops}</b></div><div class="briefItem">MAX. MISSEN<b>${l.drops-l.need}</b></div><div class="briefItem">MAX. BOTSINGEN<b>${l.collisions===0?'geen':l.collisions}</b></div></div>`;}
+function makeTarget(x,previousKind){const choices=levels[level].targets;let kind=choices[Math.floor(Math.random()*choices.length)];if(choices.length>1&&kind===previousKind)kind=choices[(choices.indexOf(kind)+1+Math.floor(Math.random()*(choices.length-1)))%choices.length];return{x,y:ground-10-Math.random()*22,w:kind==='field'?72:62,hit:false,kind,item:targetItems[kind],offset:Math.random()*6.28};}
+function targetSpacing(){return 320+Math.random()*30;}
+function makeObstacle(x,previousType){const choices=['tower','windmill','birds'];let type=choices[Math.floor(Math.random()*choices.length)];if(choices.length>1&&type===previousType)type=choices[(choices.indexOf(type)+1+Math.floor(Math.random()*(choices.length-1)))%choices.length];return type==='birds'?{x,type,w:100,y:110+Math.random()*60,halfHeight:25,phase:Math.random()*6.28}:{x,type,w:type==='windmill'?48:42,topY:ground-(type==='windmill'?135+Math.random()*40:120+Math.random()*55),phase:Math.random()*6.28};}
+function resetLevel(){const l=levels[level];remaining=l.drops;hits=0;progress=0;collisions=0;damageEffects=[];damageFlash=0;failureCountdown=0;failurePanel=null;drops=[];targets=[];obstacles=[];obstacleCooldown=0;balloon={x:170,y:190,vy:0};world=0;windDirection=Math.random()<.5?-1:1;wind=windDirection*l.wind*.7;updateWindHUD();message='';ended=false;
+ let x=220+Math.random()*30,previousKind;
+ while(x<W+200){const target=makeTarget(x,previousKind);targets.push(target);previousKind=target.kind;x+=targetSpacing();}
+ let obstacleX=480+Math.random()*80,previousObstacleType;
+ while(obstacleX<W+300){const obstacle=makeObstacle(obstacleX,previousObstacleType);obstacles.push(obstacle);previousObstacleType=obstacle.type;obstacleX+=470+Math.random()*80;}
+ $('levelLabel').textContent=(level+1)+' / 5';$('mission').textContent=l.mission;$('dropsLabel').textContent=remaining;const brief=$('levelBrief');if(brief)brief.innerHTML=levelBriefContent();updateHUD();}
+function updateHUD(){const l=levels[level],deliveryMax=l?.need||0,capacity=l?.drops||remaining,deliveries=Math.min(progress,deliveryMax),damageLimit=l?.collisions??0,damageValue=damageLimit===0?(collisions?1:0):Math.min(collisions,damageLimit);$('scoreLabel').textContent=score;$('bestLabel').textContent=best;$('dropsLabel').textContent=remaining;$('progressBar').style.width=Math.min(100,deliveries/Math.max(1,deliveryMax)*100)+'%';$('progressBar').setAttribute('aria-valuemax',deliveryMax);$('progressBar').setAttribute('aria-valuenow',deliveries);$('ammoBar').style.width=Math.max(0,remaining/capacity*100)+'%';$('ammoBar').setAttribute('aria-valuemax',capacity);$('ammoBar').setAttribute('aria-valuenow',remaining);$('collisionLabel').textContent=collisions+' / '+damageLimit;$('damageBar').style.width=(damageLimit===0?(collisions?100:0):Math.min(100,collisions/damageLimit*100))+'%';$('damageBar').setAttribute('aria-valuemax',Math.max(1,damageLimit));$('damageBar').setAttribute('aria-valuenow',damageValue);}
+function updateWindHUD(){$('windArrow').textContent=windDirection>0?'→':'←';$('windLabel').textContent='Wind: '+(windDirection>0?'rechts':'links')+' · '+(Math.abs(wind)<.18?'rustig':Math.abs(wind)<.55?'matig':'krachtig');}
+function start(){if(level>=5){level=0;score=0;}resetLevel();playing=true;paused=false;$('overlay').style.display='none';}
+function showPanel(title,body,button){$('overlay').style.display='grid';const brief=levelBriefContent();$('overlay').innerHTML=`<div class="panel"><div class="big">🎈</div><h1>${title}</h1><p>${body}</p>${brief?`<div id="levelBrief" class="levelBrief">${brief}</div>`:''}<button id="panelBtn">${button}</button></div>`;$('panelBtn').onclick=()=>{if(level>=5){level=0;score=0;}start();};}
+function drop(){if(!playing||paused||remaining<=0)return;remaining--;const nextTarget=targets.filter(t=>!t.hit).sort((a,b)=>Math.abs(a.x-(world+balloon.x))-Math.abs(b.x-(world+balloon.x)))[0];drops.push({x:world+balloon.x+18,y:balloon.y+75,vx:levels[level].speed*.65+wind*.8,vy:1.2,rot:0,item:level===4&&nextTarget?nextTarget.item:levels[level].item,launchY:balloon.y,windAtDrop:Math.abs(wind)});$('dropsLabel').textContent=remaining;updateHUD();}
+function keydown(e){if(['ArrowUp','ArrowDown',' ','w','W','s','S'].includes(e.key))e.preventDefault();keys[e.key.toLowerCase()]=true;if(e.key===' ')drop();if(e.key==='Escape')togglePause();}
+function keyup(e){keys[e.key.toLowerCase()]=false;}
+window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
+function togglePause(){if(!playing&&!paused)return;paused=!paused;$('pauseBtn').textContent=paused?'Verder':'Pauze';if(paused){$('overlay').style.display='grid';$('overlay').innerHTML='<div class="panel"><div class="big">⏸️</div><h1>Even pauze</h1><p>Je ballon hangt veilig in de lucht.</p><button id="panelBtn">Verder vliegen</button></div>';$('panelBtn').onclick=togglePause;}else $('overlay').style.display='none';}
+$('startBtn').onclick=start;$('dropBtn').onclick=drop;$('pauseBtn').onclick=togglePause;
+function roundedRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+function drawCloud(x,y,s=1){ctx.fillStyle='#ffffffb8';ctx.beginPath();ctx.arc(x,y,18*s,0,Math.PI*2);ctx.arc(x+22*s,y-9*s,23*s,0,Math.PI*2);ctx.arc(x+47*s,y,17*s,0,Math.PI*2);ctx.fill();}
+function drawBackground(){
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#83d1ed');g.addColorStop(.72,'#d7f0e5');g.addColorStop(1,'#b3d89c');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ for(let i=0;i<5;i++){let x=((i*245-world*.22)%(W+150)+W+150)%(W+150)-60;drawCloud(x,65+(i%3)*48,.8+(i%2)*.3);}
+ // distant hills
+ ctx.fillStyle='#a6d7a8';ctx.beginPath();ctx.moveTo(0,ground);for(let x=0;x<=W;x+=20)ctx.lineTo(x,375+Math.sin((x+world*.28)/105)*24+Math.sin(x/47)*8);ctx.lineTo(W,ground);ctx.fill();
+ ctx.fillStyle='#80bd7d';ctx.beginPath();ctx.moveTo(0,ground);for(let x=0;x<=W;x+=18)ctx.lineTo(x,425+Math.sin((x+world*.55)/85)*18);ctx.lineTo(W,ground);ctx.fill();
+ ctx.fillStyle='#83bd72';ctx.fillRect(0,ground,W,H-ground);
+ // fields / paths scroll
+ for(let i=0;i<9;i++){let x=((i*150-world*.8)%(W+160)+W+160)%(W+160)-70;ctx.fillStyle=i%2?'#9bce7c':'#b4d987';ctx.beginPath();ctx.ellipse(x,ground+32,72,24,0,0,Math.PI*2);ctx.fill();}
+ // trees and little houses
+ for(let i=0;i<11;i++){let x=((i*125+60-world*.95)%(W+150)+W+150)%(W+150)-60;let y=ground-10-(i%3)*7;ctx.fillStyle='#795b43';ctx.fillRect(x-4,y-35,8,36);ctx.fillStyle=['#4f9b62','#68aa68','#3e8e5b'][i%3];ctx.beginPath();ctx.arc(x,y-42,21,0,Math.PI*2);ctx.fill();}
+ // ground line
+ ctx.strokeStyle='#609b5b';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(0,ground);ctx.lineTo(W,ground);ctx.stroke();
+}
+function drawTarget(t){let x=t.x-world,y=t.y;if(x<-70||x>W+70)return;
+ if(t.hit)ctx.globalAlpha=.35;
+ ctx.fillStyle=t.kind==='field'||t.kind==='flowerbed'?'#9cbe68':'#a9cf78';ctx.beginPath();ctx.ellipse(x,y+5,t.w*.78,10,0,0,Math.PI*2);ctx.fill();
+ if(t.kind==='children'){
+  for(let i=0;i<2;i++){let xx=x-13+i*27;ctx.fillStyle=i?'#e98a65':'#547fbd';ctx.fillRect(xx-7,y-27,14,24);ctx.fillStyle='#f0bd91';ctx.beginPath();ctx.arc(xx,y-36,8,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f0bd91';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(xx-7,y-18);ctx.lineTo(xx-13,y-8);ctx.moveTo(xx+7,y-18);ctx.lineTo(xx+13,y-8);ctx.stroke();}
+ }else if(t.kind==='field'){
+  ctx.fillStyle='#a87945';ctx.fillRect(x-33,y-7,66,8);ctx.strokeStyle='#5e9f48';ctx.lineWidth=3;for(let i=-25;i<=25;i+=12){ctx.beginPath();ctx.moveTo(x+i,y-8);ctx.lineTo(x+i-5,y-23);ctx.stroke();}
+ }else if(t.kind==='beehive'){
+  ctx.fillStyle='#e4b54e';ctx.beginPath();ctx.ellipse(x,y-17,13,17,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#a97837';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-12,y-19);ctx.lineTo(x+12,y-19);ctx.moveTo(x-10,y-9);ctx.lineTo(x+10,y-9);ctx.stroke();ctx.fillStyle='#624b30';ctx.beginPath();ctx.arc(x,y-7,3,0,Math.PI*2);ctx.fill();ctx.font='20px system-ui';ctx.textAlign='center';ctx.fillText('🐝',x+18,y-25);
+ }else{
+  const icons={playground:'🛝',school:'🏫',sheep:'🐑',cow:'🐄',horse:'🐎',flowerbed:'🌷',hikers:'🚶',picnic:'🧺',campsite:'⛺'};
+  ctx.font='38px system-ui';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(icons[t.kind],x,y+3);
+ }
+ ctx.globalAlpha=1;
+}
+function drawObstacle(o){let x=o.x-world;if(x<-100||x>W+100)return;
+ if(o.type==='birds'){
+  const formation=[-8,8,-13,10,0];ctx.lineCap='round';
+  for(let i=0;i<5;i++){let bx=x+(i-2)*19,by=o.y+formation[i]+Math.sin(frame*.08+o.phase+i)*2,flap=Math.sin(frame*.2+o.phase+i*.8)*8,span=9+i%2*2;ctx.strokeStyle=i%2?'#42576a':'#566b7a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(bx-span,by+flap);ctx.quadraticCurveTo(bx-5,by-5,bx,by+2);ctx.quadraticCurveTo(bx+5,by-5,bx+span,by+flap);ctx.stroke();}
+  ctx.fillStyle='#fffdf0dd';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('ER ONDER',x,o.y-18);
+ }else if(o.type==='windmill'){
+  let centerY=o.topY+24;ctx.fillStyle='#d9c8a4';ctx.beginPath();ctx.moveTo(x-7,centerY);ctx.lineTo(x-17,ground);ctx.lineTo(x+17,ground);ctx.lineTo(x+7,centerY);ctx.fill();
+  ctx.strokeStyle='#795b43';ctx.lineWidth=4;
+  for(let i=0;i<4;i++){let a=frame*.025+o.phase+i*Math.PI/2;ctx.beginPath();ctx.moveTo(x,centerY);ctx.lineTo(x+Math.cos(a)*38,centerY+Math.sin(a)*38);ctx.stroke();}
+  ctx.fillStyle='#e87559';ctx.beginPath();ctx.arc(x,centerY,6,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fffdf0dd';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('ER OVER',x,o.topY-21);
+ }else{
+  ctx.fillStyle='#9c7861';ctx.fillRect(x-13,o.topY,26,ground-o.topY);ctx.fillStyle='#d6b47b';ctx.fillRect(x-22,o.topY-8,44,10);ctx.fillStyle='#f4e3b2';ctx.fillRect(x-5,o.topY+16,10,14);ctx.fillRect(x-5,o.topY+45,10,14);
+  ctx.fillStyle='#fffdf0dd';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('ER OVER',x,o.topY-20);
+ }
+}
+function drawBalloon(){let x=balloon.x,y=balloon.y;ctx.save();ctx.translate(x,y);if(damageFlash>0){ctx.translate(Math.sin(frame*2.1)*5,Math.cos(frame*1.7)*3);ctx.rotate(Math.sin(frame*2.4)*.06);}
+ // ropes and basket
+ ctx.strokeStyle='#8c6547';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-20,40);ctx.lineTo(-11,67);ctx.moveTo(20,40);ctx.lineTo(11,67);ctx.stroke();
+ roundedRect(-16,65,32,23,4,'#a87545');ctx.strokeStyle='#704c31';ctx.strokeRect(-16,65,32,23);
+ // envelope
+ let grad=ctx.createLinearGradient(-40,-65,40,48);grad.addColorStop(0,'#ffdb72');grad.addColorStop(.5,'#f28a69');grad.addColorStop(1,'#e45e63');ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(-39,3);ctx.quadraticCurveTo(-55,-42,-29,-68);ctx.quadraticCurveTo(0,-91,29,-68);ctx.quadraticCurveTo(55,-42,39,3);ctx.quadraticCurveTo(0,35,-39,3);ctx.fill();ctx.strokeStyle='#fff2c7';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-22,-59);ctx.quadraticCurveTo(-8,-20,-16,16);ctx.moveTo(22,-59);ctx.quadraticCurveTo(8,-20,16,16);ctx.stroke();ctx.fillStyle='#fff3c8';ctx.font='bold 17px system-ui';ctx.textAlign='center';ctx.fillText('✦',0,-22);ctx.restore();}
+function drawWind(){let strength=Math.abs(wind);let dir=wind>=0?1:-1;ctx.save();ctx.strokeStyle='#ffffffb8';ctx.fillStyle='#ffffffc9';ctx.lineWidth=2;
+ for(let i=0;i<5;i++){let x=((i*205+dir*frame*1.6)%(W+100)+W+100)%(W+100)-50,y=125+i*47;let len=18+strength*22;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+dir*len,y);ctx.lineTo(x+dir*(len-7),y-5);ctx.moveTo(x+dir*len,y);ctx.lineTo(x+dir*(len-7),y+5);ctx.stroke();}
+ ctx.restore();}
+function advanceDamageEffects(){if(damageFlash>0)damageFlash--;damageEffects.forEach(p=>p.n--);damageEffects=damageEffects.filter(p=>p.n>0);}
+function update(){
+ if(paused)return;
+ if(!playing){if(failureCountdown>0){frame++;advanceDamageEffects();failureCountdown--;if(failureCountdown===0&&failurePanel){const panel=failurePanel;failurePanel=null;showPanel(panel.title,panel.body,panel.button);}}return;}
+ frame++;advanceDamageEffects();const l=levels[level];world+=l.speed;
+ wind=windDirection*l.wind*(.7+.3*Math.sin(frame*.012+level*1.7));updateWindHUD();
+ if(keys.arrowup||keys.w)balloon.vy-=.35;if(keys.arrowdown||keys.s)balloon.vy+=.35;
+ balloon.vy*=.94;balloon.vy=Math.max(-4.2,Math.min(4.2,balloon.vy));balloon.y+=balloon.vy;
+ balloon.y=Math.max(70,Math.min(ground-180,balloon.y));
+ if(obstacleCooldown>0)obstacleCooldown--;
+ const collision=obstacleCooldown===0&&obstacles.find(o=>{const x=o.x-world;if(Math.abs(x-balloon.x)>=o.w/2+42)return false;if(o.type==='birds')return balloon.y-91<o.y+o.halfHeight&&balloon.y+88>o.y-o.halfHeight;const clearance=o.topY-(o.type==='windmill'?12:0);return balloon.y+88>clearance;});
+ if(collision){obstacleCooldown=75;collisions++;score=Math.max(0,score-25);balloon.vy=collision.type==='birds'?-2.8:2.8;damageFlash=24;damageEffects.push({x:world+balloon.x,y:collision.type==='birds'?collision.y:collision.topY,n:26});message=collision.type==='birds'?'Botsing met de vogels! Vlieg eronderdoor.':'Botsing! Vlieg boven het obstakel.';messageTimer=80;
+  if(collisions>l.collisions){playing=false;updateHUD();failureCountdown=36;failurePanel={title:'Schade aan de ballon!',body:l.collisions===0?'In dit level is geen botsing toegestaan. Probeer het level opnieuw.':'Je hebt de botsingslimiet overschreden. Probeer dit level opnieuw.',button:'Level opnieuw'};return;}}
+ for(let d of drops){d.vx=l.speed*.65+wind*1.7;d.vy+=.16;d.x+=d.vx;d.y+=d.vy;d.rot+=.06;}
+ drops=drops.filter(d=>{const t=targets.find(t=>!t.hit&&d.item===t.item&&d.y>=t.y-14&&Math.abs(t.x-d.x)<t.w/2);if(t){t.hit=true;hits++;progress=hits;const bonus=Math.round(Math.max(30,120-Math.abs(t.x-d.x)*2)+(ground-d.launchY)*.12+d.windAtDrop*25);score=Math.round(score+bonus);best=Math.max(best,score);message=['Prachtig bezorgd!','Wat een mooie landing!','Doel geraakt!'][Math.floor(Math.random()*3)];messageTimer=65;particles.push({x:d.x,y:t.y-12,n:18});return false;}if(d.y>=ground-13){message='Net gemist!';messageTimer=45;return false;}return true;});
+ targets=targets.filter(t=>t.x-world>-80);
+ while(!targets.length||targets[targets.length-1].x<world+W+200){const last=targets[targets.length-1];targets.push(makeTarget(last?last.x+targetSpacing():world+220+Math.random()*30,last?.kind));}
+ obstacles=obstacles.filter(o=>o.x-world>-120);
+ while(!obstacles.length||obstacles[obstacles.length-1].x<world+W+300){const last=obstacles[obstacles.length-1];obstacles.push(makeObstacle(last?last.x+470+Math.random()*80:world+480+Math.random()*80,last?.type));}
+ particles.forEach(p=>p.n--);particles=particles.filter(p=>p.n>0);
+ if(messageTimer>0)messageTimer--;
+ // Level finish after enough hits and all parcels used or route distance
+ if(hits>=l.need){playing=false;level++;if(level>=levels.length){showPanel('Alle pakketjes bezorgd!','Fantastisch gevlogen! Eindscore: <b>'+score+'</b><br>Jouw sessierecord: <b>'+best+'</b>','Nog een keer spelen');}else showPanel('Level gehaald!','Je hebt '+hits+' bezorgingen goed gedaan. Tijd voor: <b>'+levels[level].name+'</b>.','Volgend level');}
+ else if(remaining===0&&drops.length===0&&hits<l.need){playing=false;showPanel('Bijna bezorgd!','Je haalde '+hits+' van de '+l.need+' benodigde bezorgingen. Probeer het nog eens.','Level opnieuw');}
+ updateHUD();
+}
+function draw(){
+ drawBackground();drawWind();
+ // targets are world positions; screen positions subtract world offset
+ targets.forEach(drawTarget);
+ obstacles.forEach(drawObstacle);
+ drawBalloon();
+ drops.forEach(d=>{ctx.save();ctx.translate(d.x-world,d.y);ctx.rotate(d.rot);ctx.font='25px system-ui';ctx.textAlign='center';ctx.fillText(d.item,0,0);ctx.restore();});
+ particles.forEach(p=>{ctx.fillStyle='#ffe58b';for(let i=0;i<5;i++){ctx.beginPath();ctx.arc(p.x-world+Math.cos(i*1.25)*p.n*1.2,ground-30+Math.sin(i*1.25)*p.n*.7,3,0,Math.PI*2);ctx.fill();}});
+ damageEffects.forEach(p=>{let age=26-p.n;for(let i=0;i<8;i++){let angle=i*Math.PI/4+age*.08,radius=age*1.7;ctx.save();ctx.translate(p.x-world+Math.cos(angle)*radius,p.y+Math.sin(angle)*radius);ctx.rotate(angle);ctx.fillStyle=i%2?'#f0a34a':'#d94c43';ctx.fillRect(-4,-2,8,4);ctx.restore();}});
+ if(messageTimer>0){ctx.fillStyle='#fffdf0';ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillText(message,W/2,115);}
+ if(damageFlash>0){ctx.fillStyle=`rgba(204,55,60,${damageFlash/24*.12})`;ctx.fillRect(0,0,W,H);ctx.strokeStyle=`rgba(190,40,45,${damageFlash/24*.8})`;ctx.lineWidth=10;ctx.strokeRect(5,5,W-10,H-10);}
+}
+function loop(){update();draw();requestAnimationFrame(loop);}
+resetLevel();loop();
+})();
+</script>
+</body></html>
