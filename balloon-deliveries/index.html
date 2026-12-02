@@ -28,7 +28,11 @@ footer{padding:12px 16px 15px;display:flex;align-items:center;justify-content:sp
 button{border:0;border-radius:12px;padding:10px 15px;background:#2f7187;color:white;font-weight:800;cursor:pointer;font-size:14px;box-shadow:0 3px 0 #205266}
 button.secondary{background:#e8eee8;color:#31485a;box-shadow:0 3px 0 #cbd8ce}
 button:active{transform:translateY(2px);box-shadow:none}
-.overlay{position:absolute;inset:0;background:#17354b88;display:grid;place-items:center;padding:18px}
+.touchControls{display:none;gap:8px}
+.touchControls button{min-width:64px;min-height:48px;touch-action:none;user-select:none;-webkit-user-select:none}
+.touchControls button.held{background:#205266;transform:translateY(2px);box-shadow:none}
+.mobileHelp{display:none}
+.overlay{position:absolute;inset:0;background:#17354b88;display:grid;place-items:center;padding:18px;overflow-y:auto}
 .panel{max-width:440px;width:100%;background:#fffdf4;border-radius:18px;padding:24px;text-align:center;box-shadow:0 12px 40px #17354b55}
 .panel h1{margin:0 0 8px;font-size:28px}.panel p{line-height:1.5;color:#536477}.panel .big{font-size:42px}
 .levelBrief{margin:14px 0;padding:11px;border:1px solid #d5e4dc;border-radius:12px;background:#f2f7ed}
@@ -36,7 +40,35 @@ button:active{transform:translateY(2px);box-shadow:none}
 .briefGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .briefItem{padding:7px;border-radius:8px;background:#fffdf4;font-size:10px;font-weight:800;color:#536477}
 .briefItem b{display:block;margin-top:3px;font-size:17px;color:var(--ink)}
-@media(max-width:600px){header{padding:10px 12px}.stats{gap:10px}.stats b{font-size:14px}.hud{inset:8px 8px auto}.pill{padding:5px 8px;font-size:10px}footer{padding:10px}.help{font-size:12px}}
+@media(max-width:600px),(pointer:coarse){
+ body{display:block;padding:6px;min-height:100svh}.shell{margin:auto}
+ header{padding:8px 10px}.stats{gap:10px}.stats b{font-size:14px}
+ .hud{inset:8px 8px auto}.pill{padding:5px 8px;font-size:11px}
+ footer{padding:10px;gap:8px}.help{font-size:12px}
+ .controls{width:100%;justify-content:space-between;gap:6px}
+ .controls button{min-height:48px;padding:10px 6px;touch-action:manipulation;white-space:nowrap}
+ .touchControls{display:flex;gap:6px}.touchControls button{min-width:44px;touch-action:none}
+ .desktopHelp{display:none}.mobileHelp{display:inline}
+ .overlay{position:fixed;z-index:10;padding:12px;inset:0}
+ .panel{padding:16px;max-height:calc(100svh - 24px);overflow-y:auto}.panel h1{font-size:24px}.panel p{font-size:13px;margin:8px 0}.panel .big{font-size:28px}
+ .meters{left:8px;right:8px;gap:6px}.meter{width:calc((100% - 12px)/3);padding:5px 6px}
+}
+@media(max-width:600px) and (orientation:portrait){
+ canvas{aspect-ratio:1/1}
+ .stats{width:100%;justify-content:space-between;font-size:11px}
+ .hud{flex-wrap:wrap}.hud .pill:first-child{max-width:100%}
+}
+@media(max-height:500px) and (orientation:landscape) and (max-width:1000px){
+ body{display:block;padding:4px}
+ .shell{width:min(1040px,100%,calc((100svh - 120px)*16/9));margin:auto;border-radius:12px}
+ header{padding:6px 8px;gap:6px}.brand{font-size:13px}.stats{gap:8px;font-size:10px}.stats b{font-size:12px}
+ footer{padding:6px 8px}.help{display:none}
+ .controls{width:100%;justify-content:space-between}.controls button{min-height:44px;padding:8px 10px}
+ .touchControls{display:flex}.touchControls button{min-width:54px;min-height:44px}
+ .desktopHelp{display:none}.mobileHelp{display:inline}
+ .overlay{position:fixed;z-index:10;inset:0;padding:8px}.panel{padding:12px;max-height:calc(100svh - 16px);overflow-y:auto}.panel .big{display:none}
+ .panel h1{font-size:20px}.panel p{font-size:12px;margin:6px 0}.levelBrief{margin:8px 0;padding:6px}
+}
 </style>
 </head>
 <body>
@@ -65,15 +97,15 @@ button:active{transform:translateY(2px);box-shadow:none}
   <div class="panel">
    <div class="big">🎈</div><h1>Luchtpost!</h1>
    <p>Vlieg met je luchtballon over het landschap en bezorg leuke verrassingen. Laat je pakket op het juiste moment vallen!</p>
-   <p><b>↑ / W</b> stijgen &nbsp; <b>↓ / S</b> dalen &nbsp; <b>SPATIE</b> bezorgen</p>
+   <p><span class="desktopHelp"><b>↑ / W</b> stijgen &nbsp; <b>↓ / S</b> dalen &nbsp; <b>SPATIE</b> bezorgen</span><span class="mobileHelp">Houd <b>↑</b> of <b>↓</b> ingedrukt om te stijgen of te dalen. Tik op <b>Bezorgen</b> om een pakket te laten vallen.</span></p>
    <div id="levelBrief" class="levelBrief"></div>
    <button id="startBtn">Start de tocht</button>
   </div>
  </div>
 </main>
 <footer>
- <div class="help"><b>Besturing:</b> ↑ / ↓ of W / S = hoogte aanpassen · Spatie = pakket laten vallen<br><span id="hint">Vlieg boven torens en windmolens, onder de vogels en boven de boomtoppen. De windrichting blijft per level gelijk.</span></div>
- <div class="controls"><button class="secondary" id="pauseBtn">Pauze</button><button id="dropBtn">🎁 Bezorgen</button></div>
+ <div class="help"><b>Besturing:</b> <span class="desktopHelp">↑ / ↓ of W / S = hoogte aanpassen · Spatie = pakket laten vallen</span><span class="mobileHelp">Houd ↑ / ↓ vast voor de hoogte · Tik op Bezorgen voor een pakket</span><br><span id="hint">Vlieg boven torens en windmolens, onder de vogels en boven de boomtoppen. De windrichting blijft per level gelijk.</span></div>
+ <div class="controls"><div class="touchControls" aria-label="Hoogte aanpassen"><button id="riseBtn" aria-label="Stijgen (ingedrukt houden)" aria-pressed="false">↑</button><button id="descendBtn" aria-label="Dalen (ingedrukt houden)" aria-pressed="false">↓</button></div><button class="secondary" id="pauseBtn">Pauze</button><button id="dropBtn">🎁 Bezorgen</button></div>
 </footer>
 </div>
 <script>
@@ -81,6 +113,11 @@ button:active{transform:translateY(2px);box-shadow:none}
 const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 const $=id=>document.getElementById(id);
 const W=960,H=540,ground=480;
+function resizeCanvas(){const rect=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);}
+new ResizeObserver(resizeCanvas).observe(canvas);
+const heldDirections=new Map();
+function syncDirectionButtons(){for(const [id,direction] of [['riseBtn','up'],['descendBtn','down']]){const held=[...heldDirections.values()].includes(direction);$(id).classList.toggle('held',held);$(id).setAttribute('aria-pressed',String(held));}}
+function clearInput(){keys={};heldDirections.clear();syncDirectionButtons();}
 const levels=[
  {name:'Het dorpsfeest',mission:'🎁 Breng cadeautjes naar het dorp',item:'🎁',targets:['children','playground','school'],need:3,drops:8,collisions:3,wind:.15,speed:2.1},
  {name:'De boerderij',mission:'🌾 Bezorg hooi op de boerderij',item:'🌾',targets:['sheep','cow','horse'],need:4,drops:9,collisions:2,wind:.35,speed:2.35},
@@ -102,14 +139,26 @@ function resetLevel(){const l=levels[level];remaining=l.drops;hits=0;progress=0;
  $('levelLabel').textContent=(level+1)+' / 5';$('mission').textContent=l.mission;$('dropsLabel').textContent=remaining;const brief=$('levelBrief');if(brief)brief.innerHTML=levelBriefContent();updateHUD();}
 function updateHUD(){const l=levels[level],deliveryMax=l?.need||0,capacity=l?.drops||remaining,deliveries=Math.min(progress,deliveryMax),damageLimit=l?.collisions??0,damageValue=damageLimit===0?(collisions?1:0):Math.min(collisions,damageLimit);$('scoreLabel').textContent=score;$('bestLabel').textContent=best;$('dropsLabel').textContent=remaining;$('progressBar').style.width=Math.min(100,deliveries/Math.max(1,deliveryMax)*100)+'%';$('progressBar').setAttribute('aria-valuemax',deliveryMax);$('progressBar').setAttribute('aria-valuenow',deliveries);$('ammoBar').style.width=Math.max(0,remaining/capacity*100)+'%';$('ammoBar').setAttribute('aria-valuemax',capacity);$('ammoBar').setAttribute('aria-valuenow',remaining);$('collisionLabel').textContent=collisions+' / '+damageLimit;$('damageBar').style.width=(damageLimit===0?(collisions?100:0):Math.min(100,collisions/damageLimit*100))+'%';$('damageBar').setAttribute('aria-valuemax',Math.max(1,damageLimit));$('damageBar').setAttribute('aria-valuenow',damageValue);}
 function updateWindHUD(){$('windArrow').textContent=windDirection>0?'→':'←';$('windLabel').textContent='Wind: '+(windDirection>0?'rechts':'links')+' · '+(Math.abs(wind)<.18?'rustig':Math.abs(wind)<.55?'matig':'krachtig');}
-function start(){if(level>=5){level=0;score=0;}resetLevel();playing=true;paused=false;$('overlay').style.display='none';}
-function showPanel(title,body,button){$('overlay').style.display='grid';const brief=levelBriefContent();$('overlay').innerHTML=`<div class="panel"><div class="big">🎈</div><h1>${title}</h1><p>${body}</p>${brief?`<div id="levelBrief" class="levelBrief">${brief}</div>`:''}<button id="panelBtn">${button}</button></div>`;$('panelBtn').onclick=()=>{if(level>=5){level=0;score=0;}start();};}
+function start(){clearInput();if(level>=5){level=0;score=0;}resetLevel();playing=true;paused=false;$('pauseBtn').textContent='Pauze';$('overlay').style.display='none';}
+function showPanel(title,body,button){clearInput();$('overlay').style.display='grid';const brief=levelBriefContent();$('overlay').innerHTML=`<div class="panel"><div class="big">🎈</div><h1>${title}</h1><p>${body}</p>${brief?`<div id="levelBrief" class="levelBrief">${brief}</div>`:''}<button id="panelBtn">${button}</button></div>`;$('panelBtn').onclick=()=>{if(level>=5){level=0;score=0;}start();};}
 function drop(){if(!playing||paused||remaining<=0)return;remaining--;const nextTarget=targets.filter(t=>!t.hit).sort((a,b)=>Math.abs(a.x-(world+balloon.x))-Math.abs(b.x-(world+balloon.x)))[0];drops.push({x:world+balloon.x+18,y:balloon.y+75,vx:levels[level].speed*.65+wind*.8,vy:1.2,rot:0,item:level===4&&nextTarget?nextTarget.item:levels[level].item,launchY:balloon.y,windAtDrop:Math.abs(wind)});$('dropsLabel').textContent=remaining;updateHUD();}
 function keydown(e){if(['ArrowUp','ArrowDown',' ','w','W','s','S'].includes(e.key))e.preventDefault();keys[e.key.toLowerCase()]=true;if(e.key===' ')drop();if(e.key==='Escape')togglePause();}
 function keyup(e){keys[e.key.toLowerCase()]=false;}
 window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
-function togglePause(){if(!playing&&!paused)return;paused=!paused;$('pauseBtn').textContent=paused?'Verder':'Pauze';if(paused){$('overlay').style.display='grid';$('overlay').innerHTML='<div class="panel"><div class="big">⏸️</div><h1>Even pauze</h1><p>Je ballon hangt veilig in de lucht.</p><button id="panelBtn">Verder vliegen</button></div>';$('panelBtn').onclick=togglePause;}else $('overlay').style.display='none';}
-$('startBtn').onclick=start;$('dropBtn').onclick=drop;$('pauseBtn').onclick=togglePause;
+function togglePause(){if(!playing&&!paused)return;clearInput();paused=!paused;$('pauseBtn').textContent=paused?'Verder':'Pauze';if(paused){$('overlay').style.display='grid';$('overlay').innerHTML='<div class="panel"><div class="big">⏸️</div><h1>Even pauze</h1><p>Je ballon hangt veilig in de lucht.</p><button id="panelBtn">Verder vliegen</button></div>';$('panelBtn').onclick=togglePause;}else $('overlay').style.display='none';}
+$('startBtn').onclick=start;$('pauseBtn').onclick=togglePause;
+// Multi-touch does not reliably generate clicks; keep keyboard activation too.
+$('dropBtn').addEventListener('pointerdown',e=>{if(e.button===0)drop();});
+$('dropBtn').onclick=e=>{if(e.detail===0)drop();};
+for(const [id,direction] of [['riseBtn','up'],['descendBtn','down']]){
+ const button=$(id);
+ button.addEventListener('pointerdown',e=>{if(!playing||paused||e.button!==0)return;e.preventDefault();button.setPointerCapture(e.pointerId);heldDirections.set(e.pointerId,direction);syncDirectionButtons();});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,e=>{heldDirections.delete(e.pointerId);syncDirectionButtons();});
+ button.addEventListener('contextmenu',e=>e.preventDefault());
+}
+function suspend(){clearInput();if(playing&&!paused)togglePause();}
+window.addEventListener('blur',suspend);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();});
 function roundedRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
 function drawCloud(x,y,s=1){ctx.fillStyle='#ffffffb8';ctx.beginPath();ctx.arc(x,y,18*s,0,Math.PI*2);ctx.arc(x+22*s,y-9*s,23*s,0,Math.PI*2);ctx.arc(x+47*s,y,17*s,0,Math.PI*2);ctx.fill();}
 function drawBackground(){
@@ -172,7 +221,7 @@ function update(){
  if(!playing){if(failureCountdown>0){frame++;advanceDamageEffects();failureCountdown--;if(failureCountdown===0&&failurePanel){const panel=failurePanel;failurePanel=null;showPanel(panel.title,panel.body,panel.button);}}return;}
  frame++;advanceDamageEffects();const l=levels[level];world+=l.speed;
  wind=windDirection*l.wind*(.7+.3*Math.sin(frame*.012+level*1.7));updateWindHUD();
- if(keys.arrowup||keys.w)balloon.vy-=.35;if(keys.arrowdown||keys.s)balloon.vy+=.35;
+ if(keys.arrowup||keys.w||[...heldDirections.values()].includes('up'))balloon.vy-=.35;if(keys.arrowdown||keys.s||[...heldDirections.values()].includes('down'))balloon.vy+=.35;
  balloon.vy*=.94;balloon.vy=Math.max(-4.2,Math.min(4.2,balloon.vy));balloon.y+=balloon.vy;
  balloon.y=Math.max(70,Math.min(ground-180,balloon.y));
  if(obstacleCooldown>0)obstacleCooldown--;
@@ -193,6 +242,8 @@ function update(){
  updateHUD();
 }
 function draw(){
+ // Keep world physics unchanged; portrait screens show a closer view of the route.
+ ctx.setTransform(canvas.height/H,0,0,canvas.height/H,0,0);
  drawBackground();drawWind();
  // targets are world positions; screen positions subtract world offset
  targets.forEach(drawTarget);
@@ -201,11 +252,11 @@ function draw(){
  drops.forEach(d=>{ctx.save();ctx.translate(d.x-world,d.y);ctx.rotate(d.rot);ctx.font='25px system-ui';ctx.textAlign='center';ctx.fillText(d.item,0,0);ctx.restore();});
  particles.forEach(p=>{ctx.fillStyle='#ffe58b';for(let i=0;i<5;i++){ctx.beginPath();ctx.arc(p.x-world+Math.cos(i*1.25)*p.n*1.2,ground-30+Math.sin(i*1.25)*p.n*.7,3,0,Math.PI*2);ctx.fill();}});
  damageEffects.forEach(p=>{let age=26-p.n;for(let i=0;i<8;i++){let angle=i*Math.PI/4+age*.08,radius=age*1.7;ctx.save();ctx.translate(p.x-world+Math.cos(angle)*radius,p.y+Math.sin(angle)*radius);ctx.rotate(angle);ctx.fillStyle=i%2?'#f0a34a':'#d94c43';ctx.fillRect(-4,-2,8,4);ctx.restore();}});
- if(messageTimer>0){ctx.fillStyle='#fffdf0';ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillText(message,W/2,115);}
+ if(messageTimer>0){const viewWidth=Math.min(W,canvas.width/canvas.height*H);ctx.fillStyle='#fffdf0';ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillText(message,viewWidth/2,115,viewWidth-24);}
  if(damageFlash>0){ctx.fillStyle=`rgba(204,55,60,${damageFlash/24*.12})`;ctx.fillRect(0,0,W,H);ctx.strokeStyle=`rgba(190,40,45,${damageFlash/24*.8})`;ctx.lineWidth=10;ctx.strokeRect(5,5,W-10,H-10);}
 }
 function loop(){update();draw();requestAnimationFrame(loop);}
-resetLevel();loop();
+resetLevel();resizeCanvas();loop();
 })();
 </script>
 </body></html>
